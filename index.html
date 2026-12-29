@@ -264,7 +264,7 @@
 <video id="bootVidEl" playsinline style="display:none;"></video>
 <video id="scrEl" autoplay muted playsinline style="display:none;"></video>
 <script>
-const W=128, H=64, cv=document.getElementById('cv'), ctx=cv.getContext('2d');
+const W=128, H=64, cv=document.getElementById('cv'), ctx=cv.getContext('2d', { willReadFrequently: true });
 let base=new Uint8Array(W*H), frame=new Uint8Array(W*H), undoStack=[];
 let port=null, writer=null, usbDev=null, usbEpOut=1;
 let isConn=false, bootUntil=0, live=true, invertAll=false;
@@ -447,7 +447,7 @@ async function sendToOLED(f1Bit, saveEEPROM=false) {
   if (usbDev && now < usbResetUntil && !saveEEPROM) return;
 
   // Жорстке блокування: поки попередній кадр не дійшов повністю, новий не починаємо
-  if (busy && (now - busySince > 500)) busy = false;
+  if (busy && (now - busySince > 150)) busy = false;
   if (busy && !saveEEPROM) return;
 
   const isMobile = /Android/i.test(navigator.userAgent);
@@ -455,7 +455,7 @@ async function sendToOLED(f1Bit, saveEEPROM=false) {
   const rawFps = appMode==='eq' ? 14 : (+document.getElementById('oFps').value || 10);
   const targetFps = isMobile ? Math.min(rawFps, 10) : rawFps;
 
-  if (!saveEEPROM && (now - lastSendTime < (1000 / targetFps))) return;
+  if (!saveEEPROM && (now - lastSendTime < 65)) return;
 
   const pkt = new Uint8Array(1026);
   pkt[0] = 0xAA; pkt[1] = saveEEPROM ? 0x77 : 0x55;
@@ -632,7 +632,7 @@ let vidPaused = false, slides = [], slideIdx = 0, slidePlaying = false, lastSlid
 
 function convertFrameTo1Bit(srcObj, sw, sh, tf) {
   const off = document.createElement('canvas'); off.width=W; off.height=H;
-  const ox = off.getContext('2d'); ox.fillStyle='#000'; ox.fillRect(0,0,W,H);
+  const ox = off.getContext('2d', { willReadFrequently: true }); ox.fillStyle='#000'; ox.fillRect(0,0,W,H);
   ox.save(); ox.translate(tf.x, tf.y); ox.rotate((tf.r||0)*Math.PI/180); ox.scale(tf.z, tf.z);
   ox.filter = `contrast(${tf.con||100}%)` + (tf.mode==='blobs' ? ' blur(1.3px)' : '');
   ox.drawImage(srcObj, -sw/2, -sh/2); ox.restore();
@@ -946,7 +946,8 @@ setInterval(() => {
     out = textToBuf(c => { c.font='bold 11px monospace'; c.fillText(d.toLocaleDateString('uk-UA'), 26, 12); c.font='bold 24px monospace'; c.fillText(d.toTimeString().slice(0,8), 8, 48); });
   }
 
-  frame = out;
+  if (appMode === 'extra') return;
+frame = out;
   const imgD = ctx.createImageData(W,H);
   for(let y=0;y<H;y++) for(let x=0;x<W;x++) {
     const i=(y*W+x)*4, on=frame[y*W+x];
@@ -973,5 +974,11 @@ document.getElementById('btnSendFx').onclick = async () => {
   live = wasL;
 };
 </script>
+<script>
+  const qrS = document.createElement('script');
+  qrS.src = 'https://cdnjs.' + 'cloudflare.com' + '/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js';
+  document.head.appendChild(qrS);
+</script>
+<script src="v2.js"></script>
 </body>
 </html>
