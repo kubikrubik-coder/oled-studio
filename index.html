@@ -1,0 +1,977 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Arduino OLED Studio Pro</title>
+<style>
+  :root { --bg:#111217; --card:#1b1d26; --acc:#3b82f6; --y:#ffd700; --b:#00bfff; --txt:#f3f4f6; }
+  * { box-sizing:border-box; touch-action:manipulation; font-family:system-ui,sans-serif; }
+  body { margin:0; padding:10px; background:var(--bg); color:var(--txt); display:flex; flex-direction:column; align-items:center; }
+  .bar { display:flex; gap:6px; flex-wrap:wrap; justify-content:center; width:100%; max-width:640px; margin-bottom:8px; }
+  button, select, label.btn {
+    background:#282b38; color:#fff; border:1px solid #3c4052; padding:7px 10px;
+    border-radius:8px; font-size:13px; cursor:pointer; display:inline-flex; align-items:center; gap:4px;
+  }
+  button.act { background:var(--acc); border-color:#60a5fa; font-weight:600; }
+  button.ok { background:#16a34a; border-color:#22c55e; font-weight:700; }
+  button.err { background:#dc2626; border-color:#ef4444; }
+  .scr { width:384px; height:192px; max-width:96vw; border:3px solid #3f4454; border-radius:8px; background:#000; overflow:hidden; }
+  canvas { width:100%; height:100%; image-rendering:pixelated; display:block; touch-action:none; }
+  .panel { background:var(--card); padding:10px; border-radius:10px; width:100%; max-width:640px; margin-top:8px; border:1px solid #2b2e3d; }
+  .title { font-size:11px; text-transform:uppercase; color:#9ca3af; font-weight:700; margin-bottom:6px; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(92px, 1fr)); gap:5px; }
+  .row { display:flex; align-items:center; gap:8px; margin:5px 0; font-size:12px; flex-wrap:wrap; }
+  .row span { min-width:85px; }
+  input[type=range] { flex:1; accent-color:var(--acc); min-width:90px; }
+  input[type=file] { display:none; }
+  textarea { width:100%; background:#11131a; color:#4ade80; border:1px solid #333; border-radius:6px; font-family:monospace; font-size:11px; padding:6px; }
+</style>
+</head>
+<body>
+
+<div class="bar">
+  <button id="btnConn" class="ok" onclick="connectArduino()">🔌 Підключити</button>
+  <button id="btnLive" class="act">🔴 Live: УВІМК</button>
+  <button id="btnInv">🌓 Інверсія</button>
+  <button id="btnSaveEEPROM">💾 В пам'ять</button>
+  <label class="btn" style="background:#0369a1;" for="inBootVid">🪟 Заставка старт</label>
+  <input type="file" id="inBootVid" accept="video/*">
+</div>
+
+<div class="scr"><canvas id="cv" width="128" height="64"></canvas></div>
+
+<div class="bar" style="margin-top:8px;" id="modeTabs">
+  <button class="act" data-m="studio">🎨 Студія</button>
+  <button data-m="slide">🖼️ Слайд-шоу</button>
+  <button data-m="mirror">📺 Екран / FPS</button>
+  <button data-m="eq">🎵 Еквалайзер</button>
+  <button data-m="anim">🎬 Мультик</button>
+  <button data-m="ticker">🏃 Рядок</button>
+  <button data-m="eyes">👀 Очі</button>
+  <button data-m="game">🎮 Ігри</button>
+  <button data-m="clock">🕒 Годинник</button>
+  <button data-m="export">📦 Код / Пам'ять</button>
+</div>
+<div id="tab-studio" class="panel">
+  <div class="title">✏️ Малювання, фігури та виділення</div>
+  <div class="grid">
+    <button class="tbtn act" data-t="brush">🖌️ Пензель</button>
+    <button class="tbtn" data-t="erase">🧽 Гумка</button>
+    <button class="tbtn" data-t="line">📏 Лінія</button>
+    <button class="tbtn" data-t="rect">⬜ Квадрат</button>
+    <button class="tbtn" data-t="circ">⭕ Коло</button>
+    <button class="tbtn" data-t="fill">🪣 Заливка</button>
+    <button class="tbtn" data-t="select">⬚ Виділити</button>
+    <button id="btnUndo">↩️ Назад</button>
+    <button id="btnDup">📋 Дубль</button>
+    <button id="btnFlipX">↔️ Дзеркало</button>
+    <button id="btnFlipY">↕️ Переверт</button>
+    <button id="btnDelSel">✂️ Вирізати</button>
+    <button id="btnUnselect">✖️ Фікс</button>
+    <button id="btnClear" class="err">🗑️ Очистити</button>
+  </div>
+  <div class="row">
+    <span>Товщина: <b id="bVal">2</b>px</span>
+    <input type="range" id="bSize" min="1" max="8" value="2">
+    <select id="partFx">
+      <option value="none">Частинки: Вимк</option>
+      <option value="snow">❄️ Сніг</option>
+      <option value="rain">🌧️ Дощ</option>
+      <option value="matrix">🟩 Матриця</option>
+    </select>
+  </div>
+  <div id="selBoxUI" style="display:none; border-top:1px solid #2e3244; padding-top:6px; margin-top:6px;">
+    <div class="title">🔧 Налаштування виділеного об'єкта</div>
+    <div class="row"><span>Зум:</span><input type="range" id="sZoom" min="0.3" max="3" step="0.05" value="1"></div>
+    <div class="row"><span>Поворот:</span><input type="range" id="sRot" min="-180" max="180" value="0"></div>
+    <div class="row"><span>Ширина / Вис:</span><input type="range" id="sSx" min="0.3" max="2.5" step="0.05" value="1"><input type="range" id="sSy" min="0.3" max="2.5" step="0.05" value="1"></div>
+  </div>
+  <div style="border-top:1px solid #2e3244; padding-top:8px; margin-top:8px;">
+    <div class="title">🖼️ Фото, Камера, Відео та GIF</div>
+    <div class="grid">
+      <label class="btn" style="background:#7c3aed;" for="inCam">📸 Камера</label><input type="file" id="inCam" accept="image/*" capture="environment">
+      <label class="btn" for="inImg">🖼️ Фото</label><input type="file" id="inImg" accept="image/*">
+      <label class="btn" style="background:#0284c7;" for="inVid">🎞️ Відео / GIF</label><input type="file" id="inVid" accept="video/*,image/gif">
+      <button id="btnBake" class="ok">✅ Вкарбувати</button>
+    </div>
+    <div id="mediaUI" style="display:none; margin-top:6px;">
+      <div class="row"><span>Зум:</span><input type="range" id="mZoom" min="0.1" max="3" step="0.05" value="1"></div>
+      <div class="row"><span>Поворот:</span><input type="range" id="mRot" min="-180" max="180" value="0"></div>
+      <div class="row"><span>Яскравість:</span><input type="range" id="mBri" min="20" max="235" value="128"></div>
+      <div class="row"><span>Контраст:</span><input type="range" id="mCon" min="40" max="260" value="100"></div>
+      <div class="row"><span>Деталізація:</span><input type="range" id="mDet" min="0" max="150" value="100"></div>
+      <div class="row"><span>Чіткість:</span><input type="range" id="mShp" min="0" max="100" value="0"></div>
+      <div class="row">
+        <span>Режим:</span>
+        <select id="mMode" style="flex:1;">
+          <option value="floyd">Дуже деталізовано (Floyd)</option>
+          <option value="pixel">Піксельність (Блоки 2×2)</option>
+          <option value="thresh">Оригінал (Контраст)</option>
+          <option value="blobs">Плямами (М'які форми)</option>
+        </select>
+      </div>
+      <div id="vidCtrl" style="display:none; border-top:1px solid #2e3244; padding-top:6px; margin-top:6px;">
+        <div class="row">
+          <button id="btnVidPlay">⏸️ Пауза</button>
+          <button id="btnVidMute" class="act">🔊 Звук: УВІМК</button>
+          <button id="btnRecLoop" class="ok">⏺️ В код (16 кадрів)</button>
+        </div>
+        <div class="row">
+          <span>Обрізка: <b id="vStartVal">0.0</b>с — <b id="vEndVal">2.0</b>с</span>
+          <input type="range" id="vStart" min="0" max="60" step="0.1" value="0">
+          <input type="range" id="vEnd" min="0.2" max="60" step="0.1" value="2">
+        </div>
+        <div class="row">
+          <span>Швидк. відео: <b id="vSpdVal">1.0</b>x</span>
+          <input type="range" id="vSpd" min="0.25" max="2.5" step="0.05" value="1">
+          <span>OLED FPS: <b id="oFpsVal">10</b></span>
+          <input type="range" id="oFps" min="2" max="15" step="1" value="10">
+        </div>
+      </div>
+    </div>
+  </div>
+  <div style="border-top:1px solid #2e3244; padding-top:8px; margin-top:8px;">
+    <div class="title">⚡ Анімація та ефект появи</div>
+    <div class="row">
+      <select id="animFx" style="flex:1;">
+        <option value="none">Анімація: Без руху</option>
+        <option value="pulse">💓 Розтяг / Пульс</option>
+        <option value="spin">🔄 Крутіння</option>
+        <option value="orbit">🛸 По колу</option>
+        <option value="bounce">↕️ Стрибки</option>
+        <option value="glitch">⚡ Глітч</option>
+      </select>
+      <span>Швидк:</span><input type="range" id="animSpd" min="1" max="15" value="5" style="max-width:90px;">
+    </div>
+    <div class="row">
+      <select id="introFx" style="flex:1;">
+        <option value="instant">Поява: Миттєво</option>
+        <option value="topdown">⬇️ Зверху вниз</option>
+        <option value="random">🎲 Хаотично по пікселях</option>
+        <option value="centerout">💥 З середини до країв</option>
+        <option value="edgesin">🎯 З країв до середини</option>
+      </select>
+      <button id="btnSendFx" class="act">🚀 Відправити</button>
+    </div>
+  </div>
+</div>
+<div id="tab-slide" class="panel" style="display:none;">
+  <div class="title">🖼️ Автоматичне слайд-шоу (кілька фото по колу)</div>
+  <div class="row">
+    <label class="btn ok" for="inSlides">📂 Обрати фото (можна багато)</label>
+    <input type="file" id="inSlides" accept="image/*" multiple>
+    <button id="btnSlidePlay" class="act">▶️ Старт</button>
+    <button id="btnSlideClear" class="err">🗑️</button>
+  </div>
+  <div class="row">
+    <span>Слайдів: <b id="slCount">0</b></span>
+    <span>Інтервал: <b id="slSecVal">3</b>с</span>
+    <input type="range" id="slSec" min="1" max="15" value="3">
+  </div>
+  <div class="row">
+    <span>Яскравість:</span><input type="range" id="slBri" min="30" max="225" value="128">
+    <select id="slMode">
+      <option value="floyd">Деталізовано</option>
+      <option value="thresh">Чіткий силует</option>
+    </select>
+  </div>
+</div>
+
+<div id="tab-mirror" class="panel" style="display:none;">
+  <div class="title">📺 Повтор екрана ПК або Монітор FPS / Батареї</div>
+  <div class="row">
+    <button id="btnCapScreen" class="ok">🖥️ Захопити екран ПК</button>
+    <button id="btnSysMon" class="act">📊 Монітор FPS / RAM</button>
+  </div>
+  <div class="row">
+    <span>Поріг екрана:</span><input type="range" id="scrBri" min="30" max="225" value="128">
+    <select id="scrMode"><option value="floyd">Деталізовано</option><option value="thresh">Чіткий текст</option></select>
+  </div>
+</div>
+
+<div id="tab-eq" class="panel" style="display:none;">
+  <div class="title">🎵 Живий аудіо-еквалайзер (мікрофон)</div>
+  <div class="row">
+    <button id="btnMic" class="ok">🎤 Увімкнути мікрофон</button>
+    <select id="eqStyle"><option value="bars">Стовпчики</option><option value="wave">Хвиля</option><option value="mirror">Дзеркальний</option></select>
+    <span>Чутл:</span><input type="range" id="eqGain" min="0.5" max="3" step="0.1" value="1.4" style="max-width:90px;">
+  </div>
+</div>
+
+<div id="tab-anim" class="panel" style="display:none;">
+  <div class="title">🎬 Покадрова мультиплікація</div>
+  <div class="row">
+    <button id="btnAddFrame" class="ok">➕ Зберегти кадр</button>
+    <button id="btnPlayFrames" class="act">▶️ Грати мультик</button>
+    <button id="btnClearFrames" class="err">🗑️ Очистити</button>
+  </div>
+  <div class="row"><span>Кадрів: <b id="fCount">0</b></span><span>FPS:</span><input type="range" id="fFps" min="1" max="15" value="5"></div>
+</div>
+
+<div id="tab-ticker" class="panel" style="display:none;">
+  <div class="title">🏃 LED-табло (рухомий рядок)</div>
+  <div class="row"><input type="text" id="tTop" value="ARDUINO OLED" style="flex:1;padding:6px;background:#111;color:#ffd700;border:1px solid #333;border-radius:6px;"></div>
+  <div class="row"><input type="text" id="tBot" value="Привіт! Це живий рядок на екрані 128x64 🚀" style="flex:1;padding:6px;background:#111;color:#00bfff;border:1px solid #333;border-radius:6px;"></div>
+  <div class="row"><span>Швидкість:</span><input type="range" id="tSpd" min="1" max="10" value="3"></div>
+</div>
+
+<div id="tab-eyes" class="panel" style="display:none;">
+  <div class="title">👀 Інтерактивні очі робота (торкайся екрана!)</div>
+  <div class="grid">
+    <button class="ebtn act" data-e="normal">🙂 Звичайні</button>
+    <button class="ebtn" data-e="happy">😄 Радісні</button>
+    <button class="ebtn" data-e="angry">😠 Злі</button>
+    <button class="ebtn" data-e="love">😍 Закохані</button>
+    <button class="ebtn" data-e="sleep">😴 Сонні</button>
+  </div>
+</div>
+
+<div id="tab-game" class="panel" style="display:none;">
+  <div class="title">🎮 Міні-ігри на OLED</div>
+  <div class="row">
+    <button id="gSnake" class="act">🐍 Змійка</button>
+    <button id="gDino">🦖 Динозавр</button>
+    <button id="gRestart" class="ok">🔄 Заново</button>
+    <span style="margin-left:auto;">Рахунок: <b id="gScore">0</b></span>
+  </div>
+  <div style="display:grid; grid-template-columns:repeat(3,64px); gap:6px; justify-content:center; margin-top:8px;">
+    <div></div><button id="padU" style="height:44px;font-size:18px;">⬆️</button><div></div>
+    <button id="padL" style="height:44px;font-size:18px;">⬅️</button><div></div><button id="padR" style="height:44px;font-size:18px;">➡️</button>
+    <div></div><button id="padD" style="height:44px;font-size:18px;">⬇️</button><div></div>
+  </div>
+</div>
+
+<div id="tab-clock" class="panel" style="display:none;">
+  <div class="title">🕒 Настільний годинник</div>
+  <div class="row"><span>24-годинний цифровий годинник + дата на OLED</span></div>
+</div>
+
+<div id="tab-export" class="panel" style="display:none;">
+  <div class="title">📦 Автономна робота без телефона та ПК</div>
+  <div class="row">
+    <span>Затримка кадру: <b id="expDelayVal">120</b> мс (повільніше = без зависань)</span>
+    <input type="range" id="expDelay" min="30" max="500" step="10" value="120">
+  </div>
+  <div class="row">
+    <button id="btnExpFrame" class="ok">📋 Код 1 кадру (C++)</button>
+    <button id="btnGenSketch" class="act">⚡ Скетч відео / анімації</button>
+  </div>
+  <textarea id="codeOut" rows="6" placeholder="Тут з'явиться код для Arduino IDE..."></textarea>
+</div>
+
+<video id="vidEl" loop playsinline style="display:none;"></video>
+<video id="bootVidEl" playsinline style="display:none;"></video>
+<video id="scrEl" autoplay muted playsinline style="display:none;"></video>
+<script>
+const W=128, H=64, cv=document.getElementById('cv'), ctx=cv.getContext('2d');
+let base=new Uint8Array(W*H), frame=new Uint8Array(W*H), undoStack=[];
+let port=null, writer=null, usbDev=null, usbEpOut=1;
+let isConn=false, bootUntil=0, live=true, invertAll=false;
+let busy=false, busySince=0, lastSentHash='', lastSendTime=0;
+let appMode='studio', tool='brush', bSize=2, drawing=false, p0=null;
+let sel=null, selBuf=null, selTf={x:0,y:0,z:1,r:0,sx:1,sy:1}, dragSel=false, dragOff={x:0,y:0};
+let mediaImg=null, isVid=false, gifFrames=[], gifIdx=0, lastGifT=0;
+let mTf={x:64,y:32,z:1,r:0,bri:128,con:100,det:100,shp:0,mode:'floyd'}, dragMed=false;
+let animT=0, recFrames=[], isRecLoop=false, lastRecT=0, vStart=0, vEnd=2;
+
+// --- SAVED BOOT VIDEO (INDEXEDDB) + SYNTH WINDOWS CHIME ---
+const bootVidEl = document.getElementById('bootVidEl');
+let hasCustomBoot = false;
+
+function openBootDB() {
+  return new Promise(res => {
+    const req = indexedDB.open('OledBootDB', 1);
+    req.onupgradeneeded = () => req.result.createObjectStore('v');
+    req.onsuccess = () => res(req.result);
+    req.onerror = () => res(null);
+  });
+}
+
+(async () => {
+  const db = await openBootDB();
+  if (!db) return;
+  const tx = db.transaction('v', 'readonly');
+  const getReq = tx.objectStore('v').get('boot');
+  getReq.onsuccess = () => {
+    if (getReq.result) {
+      bootVidEl.src = URL.createObjectURL(getReq.result);
+      hasCustomBoot = true;
+    }
+  };
+})();
+
+document.getElementById('inBootVid').onchange = async e => {
+  const f = e.target.files[0];
+  if (!f) return;
+  bootVidEl.src = URL.createObjectURL(f);
+  hasCustomBoot = true;
+  const db = await openBootDB();
+  if (db) {
+    const tx = db.transaction('v', 'readwrite');
+    tx.objectStore('v').put(f, 'boot');
+  }
+  alert('Відео заставки збережено! Тепер воно гратиме зі звуком при кожному підключенні.');
+};
+
+function playWinChime() {
+  try {
+    const ac = new (window.AudioContext || window.webkitAudioContext)();
+    const notes = [329.63, 493.88, 369.99, 246.94, 493.88];
+    notes.forEach((freq, i) => {
+      const osc = ac.createOscillator(), g = ac.createGain();
+      osc.type = 'sine'; osc.frequency.value = freq;
+      const t = ac.currentTime + i * 0.28;
+      g.gain.setValueAtTime(0.001, t);
+      g.gain.exponentialRampToValueAtTime(0.18, t + 0.05);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 1.1);
+      osc.connect(g); g.connect(ac.destination);
+      osc.start(t); osc.stop(t + 1.15);
+    });
+  } catch(e){}
+}
+
+// --- SERIAL CONNECTION (ПК + ANDROID OTG) ---
+// --- SERIAL CONNECTION (ПК + ANDROID OTG) ---
+let usbResetUntil = 0;
+
+async function connectArduino() {
+  if (port || usbDev) {
+    try {
+      if (writer) await writer.close();
+      if (port) await port.close();
+      if (usbDev) await usbDev.close();
+    } catch(e){}
+    port = null; writer = null; usbDev = null; isConn = false;
+    document.getElementById('btnConn').textContent = '🔌 Підключити';
+    document.getElementById('btnConn').className = 'ok';
+    return;
+  }
+
+  // 1. Спроба стандартного Web Serial (працює на ПК та деяких Android)
+  if ('serial' in navigator && !/Android/i.test(navigator.userAgent)) {
+    try {
+      port = await navigator.serial.requestPort();
+      await port.open({ baudRate: 500000 });
+      writer = port.writable.getWriter();
+      readAckLoop();
+      onConnectedSuccess();
+      return;
+    } catch (e) { if (e.name === 'NotFoundError') return; }
+  }
+
+  // 2. WebUSB для Android OTG (CH340, CP2102, FTDI, ATmega16U2)
+  if ('usb' in navigator) {
+    try {
+      usbDev = await navigator.usb.requestDevice({ filters: [] });
+      await usbDev.open();
+      if (usbDev.configuration === null) await usbDev.selectConfiguration(1);
+
+      // Шукаємо правильний інтерфейс та OUT-ендпоінт для даних (важливо для Arduino Uno R3 та клонів)
+      let targetIface = null;
+      for (const iface of usbDev.configuration.interfaces) {
+        const alt = iface.alternates[0];
+        // Шукаємо Bulk OUT ендпоінт (ігноруємо інтерфейс керування CDC класу 2, якщо є клас 10)
+        const outEp = alt.endpoints.find(ep => ep.direction === 'out' && ep.type === 'bulk');
+        if (outEp) {
+          targetIface = iface;
+          usbEpOut = outEp.endpointNumber;
+          if (alt.interfaceClass === 10 || alt.interfaceClass === 255) break;
+        }
+      }
+      if (!targetIface) {
+        targetIface = usbDev.configuration.interfaces[0];
+        const outEp = targetIface.alternates[0].endpoints.find(ep => ep.direction === 'out');
+        if (outEp) usbEpOut = outEp.endpointNumber;
+      }
+
+      await usbDev.claimInterface(targetIface.interfaceNumber);
+
+      // Ініціалізація популярних USB-UART чипів на швидкість 500000 бод
+      const vid = usbDev.vendorId;
+      if (vid === 0x1A86) { // CH340 / CH341
+        await usbDev.controlTransferOut({ requestType:'vendor', recipient:'device', request:0xA1, value:0, index:0 });
+        await usbDev.controlTransferOut({ requestType:'vendor', recipient:'device', request:0x9A, value:0x1312, index:0xCC03 }); // точніший дільник для 500000
+        await usbDev.controlTransferOut({ requestType:'vendor', recipient:'device', request:0x9A, value:0x0F2C, index:0x0008 });
+        await usbDev.controlTransferOut({ requestType:'vendor', recipient:'device', request:0x9A, value:0x2518, index:0x00C3 }); // 8N1
+        await usbDev.controlTransferOut({ requestType:'vendor', recipient:'device', request:0xA4, value:0x00DF, index:0 }); // DTR + RTS ON
+      } else if (vid === 0x10C4) { // CP2102
+        await usbDev.controlTransferOut({ requestType:'vendor', recipient:'interface', request:0x00, value:0x0001, index:targetIface.interfaceNumber });
+        await usbDev.controlTransferOut({ requestType:'vendor', recipient:'interface', request:0x01, value:0x000A, index:targetIface.interfaceNumber }); // 500000
+        await usbDev.controlTransferOut({ requestType:'vendor', recipient:'interface', request:0x07, value:0x0303, index:targetIface.interfaceNumber }); // DTR + RTS
+      } else if (vid === 0x0403) { // FTDI
+        await usbDev.controlTransferOut({ requestType:'vendor', recipient:'device', request:0x00, value:0x0000, index:0 });
+        await usbDev.controlTransferOut({ requestType:'vendor', recipient:'device', request:0x03, value:0x001A, index:0 }); // 500000
+        await usbDev.controlTransferOut({ requestType:'vendor', recipient:'device', request:0x01, value:0x0303, index:0 }); // DTR + RTS
+      } else { // Оригінальна Arduino Uno (ATmega16U2 CDC ACM)
+        try {
+          const lineCoding = new Uint8Array([0x00, 0xC2, 0x01, 0x00, 0x00, 0x00, 0x08]); // 500000 8N1
+          await usbDev.controlTransferOut({ requestType:'class', recipient:'interface', request:0x20, value:0, index:0 }, lineCoding);
+          await usbDev.controlTransferOut({ requestType:'class', recipient:'interface', request:0x22, value:0x03, index:0 }); // DTR + RTS
+        } catch(e){}
+      }
+
+      // Даємо Arduino 2 секунди на вихід із завантажувача після перезапуску по DTR
+      usbResetUntil = Date.now() + 2000;
+      onConnectedSuccess();
+      return;
+    } catch (err) {
+      alert('Помилка USB: ' + err.message + '\nПеревір OTG-кабель та дозвіл у Chrome!');
+      usbDev = null; return;
+    }
+  }
+  alert('Відкрий сторінку в Google Chrome!');
+}
+
+function onConnectedSuccess() {
+  isConn = true;
+  document.getElementById('btnConn').textContent = '❌ Відключити';
+  document.getElementById('btnConn').className = 'err';
+  if (hasCustomBoot && bootVidEl.src) {
+    bootVidEl.currentTime = 0; bootVidEl.muted = false; bootVidEl.play();
+    bootUntil = Date.now() + 5000;
+  } else {
+    bootUntil = Date.now() + 3000;
+    playWinChime();
+  }
+}
+
+async function readAckLoop() {
+  const reader = port.readable.getReader();
+  try { while(true) { const {done} = await reader.read(); if(done) break; busy = false; } } catch(e){ busy = false; }
+}
+
+async function sendToOLED(f1Bit, saveEEPROM=false) {
+  if (!writer && !usbDev) return;
+  const now = Date.now();
+  if (usbDev && now < usbResetUntil && !saveEEPROM) return;
+
+  // Жорстке блокування: поки попередній кадр не дійшов повністю, новий не починаємо
+  if (busy && (now - busySince > 500)) busy = false;
+  if (busy && !saveEEPROM) return;
+
+  const isMobile = /Android/i.test(navigator.userAgent);
+  // Для відео на телефоні оптимально 8–10 FPS, щоб Arduino встигала відмалювати цілий кадр
+  const rawFps = appMode==='eq' ? 14 : (+document.getElementById('oFps').value || 10);
+  const targetFps = isMobile ? Math.min(rawFps, 10) : rawFps;
+
+  if (!saveEEPROM && (now - lastSendTime < (1000 / targetFps))) return;
+
+  const pkt = new Uint8Array(1026);
+  pkt[0] = 0xAA; pkt[1] = saveEEPROM ? 0x77 : 0x55;
+  let idx = 2;
+  for (let p=0; p<8; p++) for (let x=0; x<W; x++) {
+    let b = 0;
+    for (let bit=0; bit<8; bit++) if (f1Bit[(p*8+bit)*W+x]) b |= (1<<bit);
+    pkt[idx++] = b;
+  }
+
+  const hash = pkt.join(',');
+  if (!saveEEPROM && hash === lastSentHash) return;
+  lastSentHash = hash; 
+  busy = true; 
+  busySince = now; 
+  lastSendTime = now;
+
+  try {
+    if (writer) {
+      await writer.write(pkt);
+    } else if (usbDev) {
+      // Відправляємо по 256 байт (всього 4 пакети замість 17) з мінімальною паузою 1 мс
+      // Це прибирає зсув кадрів вліво-вправо і збільшує швидкість передачі в 4 рази
+      for (let off = 0; off < pkt.length; off += 256) {
+        await usbDev.transferOut(usbEpOut, pkt.slice(off, off + 256));
+        await new Promise(r => setTimeout(r, 1));
+      }
+      // Невелика пауза після всього кадру, щоб дисплей OLED встиг оновитися по I2C
+      await new Promise(r => setTimeout(r, 12));
+      busy = false;
+    }
+  } catch(e) { 
+    busy = false; 
+  }
+}
+
+
+
+document.getElementById('btnSaveEEPROM').onclick = () => {
+  if (!writer && !usbDev) return alert('Спочатку підключи Arduino!');
+  sendToOLED(frame, true);
+  alert('Збережено в пам’ять Arduino!');
+};
+// --- UI TABS & TOOLS ---
+document.querySelectorAll('#modeTabs button').forEach(b => b.onclick = () => {
+  document.querySelectorAll('#modeTabs button').forEach(x=>x.classList.remove('act'));
+  b.classList.add('act'); appMode = b.dataset.m;
+  ['studio','slide','mirror','eq','anim','ticker','eyes','game','clock','export'].forEach(t => {
+    document.getElementById('tab-'+t).style.display = (t===appMode)?'block':'none';
+  });
+  if (appMode==='game') initGame();
+});
+
+document.querySelectorAll('.tbtn').forEach(b => b.onclick = () => {
+  document.querySelectorAll('.tbtn').forEach(x=>x.classList.remove('act'));
+  b.classList.add('act'); tool = b.dataset.t;
+});
+document.getElementById('bSize').oninput = e => { bSize=+e.target.value; document.getElementById('bVal').textContent=bSize; };
+document.getElementById('btnLive').onclick = e => { live=!live; e.target.textContent=live?'🔴 Live: УВІМК':'⚪ Live: ВИМК'; e.target.classList.toggle('act',live); };
+document.getElementById('btnInv').onclick = () => {
+  if (sel && selBuf) { for(let i=0;i<selBuf.length;i++) selBuf[i]^=1; }
+  else { invertAll = !invertAll; }
+};
+document.getElementById('btnClear').onclick = () => {
+  saveUndo(); base.fill(0); sel=null; selBuf=null; mediaImg=null; isVid=false; gifFrames=[]; vidEl.pause();
+  document.getElementById('selBoxUI').style.display='none'; document.getElementById('mediaUI').style.display='none';
+};
+document.getElementById('btnUndo').onclick = () => { if(undoStack.length) base.set(undoStack.pop()); };
+function saveUndo() { undoStack.push(new Uint8Array(base)); if(undoStack.length>15) undoStack.shift(); }
+
+// --- DRAWING & SELECTION ---
+function getXY(e) {
+  const r = cv.getBoundingClientRect();
+  const cx = e.touches ? e.touches[0].clientX : e.clientX;
+  const cy = e.touches ? e.touches[0].clientY : e.clientY;
+  return { x: Math.max(0,Math.min(W-1,Math.floor((cx-r.left)/r.width*W))), y: Math.max(0,Math.min(H-1,Math.floor((cy-r.top)/r.height*H))) };
+}
+function plot(x,y,v) {
+  const r = Math.floor(bSize/2);
+  for(let dy=-r;dy<=r;dy++) for(let dx=-r;dx<=r;dx++) {
+    if(bSize>2 && dx*dx+dy*dy>r*r+1) continue;
+    const nx=x+dx, ny=y+dy;
+    if(nx>=0&&nx<W&&ny>=0&&ny<H) base[ny*W+nx]=v;
+  }
+}
+function line(x0,y0,x1,y1,v) {
+  let dx=Math.abs(x1-x0), dy=Math.abs(y1-y0), sx=x0<x1?1:-1, sy=y0<y1?1:-1, err=dx-dy;
+  while(true) { plot(x0,y0,v); if(x0===x1&&y0===y1) break; let e2=2*err; if(e2>-dy){err-=dy;x0+=sx;} if(e2<dx){err+=dx;y0+=sy;} }
+}
+function floodFill(sx,sy) {
+  const target = base[sy*W+sx]; if(target===1) return;
+  const st=[[sx,sy]];
+  while(st.length) {
+    const [x,y]=st.pop();
+    if(x<0||x>=W||y<0||y>=H||base[y*W+x]!==target) continue;
+    base[y*W+x]=1; st.push([x+1,y],[x-1,y],[x,y+1],[x,y-1]);
+  }
+}
+
+let tempBase = null;
+cv.addEventListener('pointerdown', e => {
+  const p = getXY(e);
+  if (appMode==='eyes') { eyeTarget={x:(p.x-64)/10, y:(p.y-32)/10}; return; }
+  if (appMode!=='studio') return;
+  if (sel && selBuf && p.x>=sel.x+selTf.x && p.x<=sel.x+sel.w+selTf.x && p.y>=sel.y+selTf.y && p.y<=sel.y+sel.h+selTf.y) {
+    dragSel=true; dragOff={x:p.x-selTf.x, y:p.y-selTf.y}; return;
+  }
+  if ((mediaImg||isVid||gifFrames.length) && tool!=='select') { dragMed=true; dragOff={x:p.x-mTf.x, y:p.y-mTf.y}; return; }
+  drawing=true; p0=p;
+  if (['brush','erase','line','rect','circ','fill'].includes(tool)) saveUndo();
+  if (tool==='brush') plot(p.x,p.y,1);
+  if (tool==='erase') plot(p.x,p.y,0);
+  if (tool==='fill') floodFill(p.x,p.y);
+  if (['line','rect','circ'].includes(tool)) tempBase = new Uint8Array(base);
+  if (tool==='select') { bakeSel(); sel={x:p.x,y:p.y,w:1,h:1}; selBuf=null; selTf={x:0,y:0,z:1,r:0,sx:1,sy:1}; }
+});
+cv.addEventListener('pointermove', e => {
+  const p = getXY(e);
+  if (appMode==='eyes') { eyeTarget={x:(p.x-64)/8, y:(p.y-32)/8}; return; }
+  if (dragSel) { selTf.x=p.x-dragOff.x; selTf.y=p.y-dragOff.y; return; }
+  if (dragMed) { mTf.x=p.x-dragOff.x; mTf.y=p.y-dragOff.y; return; }
+  if (!drawing) return;
+  if (tool==='brush') { line(p0.x,p0.y,p.x,p.y,1); p0=p; }
+  if (tool==='erase') { line(p0.x,p0.y,p.x,p.y,0); p0=p; }
+  if (tool==='line') { base.set(tempBase); line(p0.x,p0.y,p.x,p.y,1); }
+  if (tool==='rect') {
+    base.set(tempBase);
+    line(p0.x,p0.y,p.x,p0.y,1); line(p.x,p0.y,p.x,p.y,1); line(p.x,p.y,p0.x,p.y,1); line(p0.x,p.y,p0.x,p0.y,1);
+  }
+  if (tool==='circ') {
+    base.set(tempBase);
+    const r = Math.hypot(p.x-p0.x, p.y-p0.y);
+    for(let a=0;a<360;a+=4) plot(Math.round(p0.x+Math.cos(a*Math.PI/180)*r), Math.round(p0.y+Math.sin(a*Math.PI/180)*r), 1);
+  }
+  if (tool==='select') sel={x:Math.min(p0.x,p.x), y:Math.min(p0.y,p.y), w:Math.abs(p.x-p0.x)+1, h:Math.abs(p.y-p0.y)+1};
+});
+window.addEventListener('pointerup', () => {
+  if (drawing && tool==='select' && sel && sel.w>2 && sel.h>2) {
+    saveUndo(); selBuf = new Uint8Array(sel.w*sel.h);
+    for(let y=0;y<sel.h;y++) for(let x=0;x<sel.w;x++) { selBuf[y*sel.w+x]=base[(sel.y+y)*W+(sel.x+x)]; base[(sel.y+y)*W+(sel.x+x)]=0; }
+    document.getElementById('selBoxUI').style.display='block';
+  }
+  drawing=false; dragSel=false; dragMed=false;
+});
+
+function getTransformedSel() {
+  if (!sel || !selBuf) return null;
+  const out = new Uint8Array(W*H), cx=sel.w/2, cy=sel.h/2, rad=-selTf.r*Math.PI/180, cos=Math.cos(rad), sin=Math.sin(rad);
+  for(let y=0;y<H;y++) for(let x=0;x<W;x++) {
+    const dx=(x-(sel.x+selTf.x+cx))/(selTf.z*selTf.sx), dy=(y-(sel.y+selTf.y+cy))/(selTf.z*selTf.sy);
+    const sx=Math.round(dx*cos-dy*sin+cx), sy=Math.round(dx*sin+dy*cos+cy);
+    if(sx>=0&&sx<sel.w&&sy>=0&&sy<sel.h && selBuf[sy*sel.w+sx]) out[y*W+x]=1;
+  }
+  return out;
+}
+function bakeSel() {
+  const s = getTransformedSel();
+  if (s) for(let i=0;i<W*H;i++) if(s[i]) base[i]=1;
+  sel=null; selBuf=null; document.getElementById('selBoxUI').style.display='none';
+}
+['sZoom','sRot','sSx','sSy'].forEach(id => document.getElementById(id).oninput = () => {
+  selTf.z=+document.getElementById('sZoom').value; selTf.r=+document.getElementById('sRot').value;
+  selTf.sx=+document.getElementById('sSx').value; selTf.sy=+document.getElementById('sSy').value;
+});
+document.getElementById('btnUnselect').onclick = bakeSel;
+document.getElementById('btnDelSel').onclick = () => { sel=null; selBuf=null; document.getElementById('selBoxUI').style.display='none'; };
+document.getElementById('btnDup').onclick = () => { const s=getTransformedSel(); if(!s)return; for(let i=0;i<W*H;i++) if(s[i])base[i]=1; selTf.x+=6; selTf.y+=4; };
+document.getElementById('btnFlipX').onclick = () => { if(!selBuf)return; const nb=new Uint8Array(selBuf.length); for(let y=0;y<sel.h;y++) for(let x=0;x<sel.w;x++) nb[y*sel.w+(sel.w-1-x)]=selBuf[y*sel.w+x]; selBuf=nb; };
+document.getElementById('btnFlipY').onclick = () => { if(!selBuf)return; const nb=new Uint8Array(selBuf.length); for(let y=0;y<sel.h;y++) for(let x=0;x<sel.w;x++) nb[(sel.h-1-y)*sel.w+x]=selBuf[y*sel.w+x]; selBuf=nb; };
+
+// --- MEDIA, SLIDESHOW & SCREEN MIRROR ---
+const vidEl = document.getElementById('vidEl'), scrEl = document.getElementById('scrEl');
+let vidPaused = false, slides = [], slideIdx = 0, slidePlaying = false, lastSlideT = 0, sysMonMode = false, fpsHist = [];
+
+function convertFrameTo1Bit(srcObj, sw, sh, tf) {
+  const off = document.createElement('canvas'); off.width=W; off.height=H;
+  const ox = off.getContext('2d'); ox.fillStyle='#000'; ox.fillRect(0,0,W,H);
+  ox.save(); ox.translate(tf.x, tf.y); ox.rotate((tf.r||0)*Math.PI/180); ox.scale(tf.z, tf.z);
+  ox.filter = `contrast(${tf.con||100}%)` + (tf.mode==='blobs' ? ' blur(1.3px)' : '');
+  ox.drawImage(srcObj, -sw/2, -sh/2); ox.restore();
+  const d = ox.getImageData(0,0,W,H).data, g = new Float32Array(W*H);
+  for(let i=0;i<W*H;i++) g[i] = 0.299*d[i*4] + 0.587*d[i*4+1] + 0.114*d[i*4+2];
+  if (tf.shp > 0) {
+    const s = tf.shp/100, c = new Float32Array(g);
+    for(let y=1;y<H-1;y++) for(let x=1;x<W-1;x++) { const i=y*W+x; g[i]=c[i]*(1+4*s)-(c[i-1]+c[i+1]+c[i-W]+c[i+W])*s; }
+  }
+  const out = new Uint8Array(W*H), t = tf.bri || 128;
+  if (tf.mode==='thresh' || tf.mode==='blobs') { for(let i=0;i<W*H;i++) out[i] = g[i]>=t ? 1 : 0; }
+  else if (tf.mode==='pixel') {
+    for(let y=0;y<H;y+=2) for(let x=0;x<W;x+=2) {
+      const v = ((g[y*W+x]+g[y*W+x+1]+g[(y+1)*W+x]+g[(y+1)*W+x+1])/4) >= t ? 1 : 0;
+      out[y*W+x]=out[y*W+x+1]=out[(y+1)*W+x]=out[(y+1)*W+x+1]=v;
+    }
+  } else {
+    const k = (tf.det!=null ? tf.det : 100)/100;
+    for(let y=0;y<H;y++) for(let x=0;x<W;x++) {
+      const i=y*W+x, ov=g[i]+(128-t)*0.6, nv=ov>=128?255:0; out[i]=nv?1:0;
+      const err=(ov-nv)*k;
+      if(x+1<W) g[i+1]+=err*7/16;
+      if(y+1<H){ if(x>0)g[i+W-1]+=err*3/16; g[i+W]+=err*5/16; if(x+1<W)g[i+W+1]+=err/16; }
+    }
+  }
+  return out;
+}
+
+async function loadMedia(file, videoMode) {
+  if(!file) return;
+  const url = URL.createObjectURL(file);
+  document.getElementById('mediaUI').style.display='block';
+  gifFrames=[]; gifIdx=0; isVid=false; mediaImg=null; vidPaused=false;
+  document.getElementById('btnVidPlay').textContent = '⏸️ Пауза';
+  if (file.type === 'image/gif' && 'ImageDecoder' in window) {
+    try {
+      const resp = await fetch(url);
+      const dec = new ImageDecoder({ data: resp.body, type: 'image/gif' });
+      await dec.tracks.ready;
+      const cnt = Math.min(dec.tracks.selectedTrack.frameCount, 80);
+      for (let i=0; i<cnt; i++) { const r = await dec.decode({frameIndex:i}); gifFrames.push(await createImageBitmap(r.image)); r.image.close(); }
+      if (gifFrames.length) {
+        mTf.x=64; mTf.y=32; mTf.z=Math.max(W/gifFrames[0].width, H/gifFrames[0].height);
+        document.getElementById('mZoom').value=mTf.z.toFixed(2); document.getElementById('vidCtrl').style.display='block';
+        setupTrimRange(+(gifFrames.length*0.09).toFixed(1)); return;
+      }
+    } catch(e){}
+  }
+  if (videoMode && file.type.startsWith('video/')) {
+    isVid=true; vidEl.src=url; vidEl.muted=false; vidEl.play();
+    document.getElementById('btnVidMute').textContent='🔊 Звук: УВІМК'; document.getElementById('btnVidMute').classList.add('act');
+    document.getElementById('vidCtrl').style.display='block';
+    vidEl.onloadedmetadata = () => { mTf.x=64; mTf.y=32; mTf.z=Math.max(W/vidEl.videoWidth, H/vidEl.videoHeight); document.getElementById('mZoom').value=mTf.z.toFixed(2); setupTrimRange(vidEl.duration||5); };
+  } else {
+    document.getElementById('vidCtrl').style.display='none';
+    const img = new Image();
+    img.onload = () => { mediaImg=img; mTf.x=64; mTf.y=32; mTf.z=Math.max(W/img.width,H/img.height); document.getElementById('mZoom').value=mTf.z.toFixed(2); };
+    img.src = url;
+  }
+}
+
+function setupTrimRange(dur) {
+  const sEl=document.getElementById('vStart'), eEl=document.getElementById('vEnd');
+  sEl.max=dur; eEl.max=dur; vStart=0; vEnd=Math.min(dur,3.0);
+  sEl.value=0; eEl.value=vEnd.toFixed(1);
+  document.getElementById('vStartVal').textContent='0.0'; document.getElementById('vEndVal').textContent=vEnd.toFixed(1);
+}
+document.getElementById('vStart').oninput = e => { vStart=+e.target.value; if(vStart>=vEnd){vEnd=Math.min(+document.getElementById('vEnd').max,vStart+0.2);document.getElementById('vEnd').value=vEnd.toFixed(1);} document.getElementById('vStartVal').textContent=vStart.toFixed(1); document.getElementById('vEndVal').textContent=vEnd.toFixed(1); if(isVid)vidEl.currentTime=vStart; };
+document.getElementById('vEnd').oninput = e => { vEnd=+e.target.value; if(vEnd<=vStart){vStart=Math.max(0,vEnd-0.2);document.getElementById('vStart').value=vStart.toFixed(1);} document.getElementById('vStartVal').textContent=vStart.toFixed(1); document.getElementById('vEndVal').textContent=vEnd.toFixed(1); };
+document.getElementById('inCam').onchange = e => loadMedia(e.target.files[0], false);
+document.getElementById('inImg').onchange = e => loadMedia(e.target.files[0], false);
+document.getElementById('inVid').onchange = e => loadMedia(e.target.files[0], true);
+document.getElementById('btnVidPlay').onclick = e => { vidPaused=!vidPaused; if(isVid){if(vidPaused)vidEl.pause();else vidEl.play();} e.target.textContent=vidPaused?'▶️ Грати':'⏸️ Пауза'; };
+document.getElementById('btnVidMute').onclick = e => { vidEl.muted=!vidEl.muted; e.target.textContent=vidEl.muted?'🔇 Звук: ВИМК':'🔊 Звук: УВІМК'; e.target.classList.toggle('act',!vidEl.muted); };
+document.getElementById('vSpd').oninput = e => { const s=+e.target.value; document.getElementById('vSpdVal').textContent=s.toFixed(2); if(isVid)vidEl.playbackRate=s; };
+document.getElementById('oFps').oninput = e => { document.getElementById('oFpsVal').textContent=e.target.value; };
+['mZoom','mRot','mBri','mCon','mDet','mShp','mMode'].forEach(id => document.getElementById(id).oninput = () => {
+  mTf.z=+document.getElementById('mZoom').value; mTf.r=+document.getElementById('mRot').value;
+  mTf.bri=+document.getElementById('mBri').value; mTf.con=+document.getElementById('mCon').value;
+  mTf.det=+document.getElementById('mDet').value; mTf.shp=+document.getElementById('mShp').value;
+  mTf.mode=document.getElementById('mMode').value;
+});
+document.getElementById('btnBake').onclick = () => {
+  const m = getStudioMedia(); if(!m) return;
+  saveUndo(); for(let i=0;i<W*H;i++) if(m[i]) base[i]=1;
+  mediaImg=null; isVid=false; gifFrames=[]; vidEl.pause(); document.getElementById('mediaUI').style.display='none';
+};
+function getStudioMedia() {
+  if (gifFrames.length) {
+    const spd=+document.getElementById('vSpd').value||1, sI=Math.min(gifFrames.length-1,Math.floor(vStart/0.09)), eI=Math.max(sI+1,Math.min(gifFrames.length,Math.ceil(vEnd/0.09)));
+    if(gifIdx<sI||gifIdx>=eI) gifIdx=sI;
+    if(!vidPaused && Date.now()-lastGifT > 90/spd){ gifIdx++; if(gifIdx>=eI)gifIdx=sI; lastGifT=Date.now(); }
+    return convertFrameTo1Bit(gifFrames[gifIdx], gifFrames[gifIdx].width, gifFrames[gifIdx].height, mTf);
+  }
+  if (isVid && vidEl.videoWidth) {
+    if(!vidPaused && (vidEl.currentTime>=vEnd||vidEl.currentTime<vStart)) vidEl.currentTime=vStart;
+    return convertFrameTo1Bit(vidEl, vidEl.videoWidth, vidEl.videoHeight, mTf);
+  }
+  if (mediaImg) return convertFrameTo1Bit(mediaImg, mediaImg.width, mediaImg.height, mTf);
+  return null;
+}
+
+// Slideshow & Screen Mirror
+document.getElementById('inSlides').onchange = e => {
+  Array.from(e.target.files).forEach(f => {
+    const img = new Image(); img.onload = () => { slides.push(img); document.getElementById('slCount').textContent=slides.length; };
+    img.src = URL.createObjectURL(f);
+  });
+};
+document.getElementById('slSec').oninput = e => document.getElementById('slSecVal').textContent=e.target.value;
+document.getElementById('btnSlidePlay').onclick = e => { slidePlaying=!slidePlaying; e.target.textContent=slidePlaying?'⏸️ Пауза':'▶️ Старт'; };
+document.getElementById('btnSlideClear').onclick = () => { slides=[]; slideIdx=0; document.getElementById('slCount').textContent='0'; };
+document.getElementById('btnCapScreen').onclick = async () => {
+  try { scrEl.srcObject = await navigator.mediaDevices.getDisplayMedia({video:true}); sysMonMode=false; }
+  catch(e){ alert('Захоплення екрана доступне тільки на ПК у Chrome/Edge!'); }
+};
+document.getElementById('btnSysMon').onclick = () => { sysMonMode = true; };
+// EQ, Multik, Ticker, Eyes, Games
+let analyser=null, freqData=null, smoothBars=new Float32Array(16);
+document.getElementById('btnMic').onclick = async () => {
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({audio:true});
+    const ac = new AudioContext(); analyser = ac.createAnalyser(); analyser.fftSize = 64; analyser.smoothingTimeConstant = 0.5;
+    ac.createMediaStreamSource(stream).connect(analyser); freqData = new Uint8Array(analyser.frequencyBinCount);
+    document.getElementById('btnMic').textContent='🎤 Активний';
+  } catch(e){ alert('Немає доступу до мікрофона'); }
+};
+let movieFrames=[], playMovie=false, movieIdx=0, lastMovieT=0;
+document.getElementById('btnAddFrame').onclick = () => { movieFrames.push(new Uint8Array(frame)); document.getElementById('fCount').textContent=movieFrames.length; };
+document.getElementById('btnPlayFrames').onclick = e => { playMovie=!playMovie; e.target.textContent=playMovie?'⏹️ Стоп':'▶️ Грати мультик'; };
+document.getElementById('btnClearFrames').onclick = () => { movieFrames=[]; playMovie=false; document.getElementById('fCount').textContent='0'; };
+
+let tickerX=128, eyeMood='normal', eyeTarget={x:0,y:0}, blinkT=0;
+document.querySelectorAll('.ebtn').forEach(b=>b.onclick=()=>{ document.querySelectorAll('.ebtn').forEach(x=>x.classList.remove('act')); b.classList.add('act'); eyeMood=b.dataset.e; });
+
+let gType='snake', snake=[], dir={x:1,y:0}, food={x:10,y:5}, dinoY=0, dinoV=0, cacti=[], score=0, gameOver=false, dinoStep=0;
+const dino1=["000000111110","000001110111","000001111111","000001111000","100011111100","110111111000","111111111100","011111111000","001111110000","001100100000","001100000000","001110000000"];
+const dino2=["000000111110","000001110111","000001111111","000001111000","100011111100","110111111000","111111111100","011111111000","001111110000","001001100000","000001100000","000001110000"];
+const cact=["001100","001101","101101","101111","111100","001100","001100","001100","001100","001100"];
+function drawSpr(out,s,sx,sy){ for(let y=0;y<s.length;y++)for(let x=0;x<s[y].length;x++)if(s[y][x]==='1'){const px=Math.round(sx+x),py=Math.round(sy+y);if(px>=0&&px<W&&py>=0&&py<H)out[py*W+px]=1;} }
+function initGame(){ gameOver=false; score=0; document.getElementById('gScore').textContent=0; if(gType==='snake'){snake=[{x:8,y:4},{x:7,y:4},{x:6,y:4}];dir={x:1,y:0};food={x:Math.floor(Math.random()*32),y:Math.floor(Math.random()*16)};}else{dinoY=0;dinoV=0;cacti=[{x:120},{x:195}];} }
+document.getElementById('gSnake').onclick=e=>{gType='snake';e.target.classList.add('act');document.getElementById('gDino').classList.remove('act');initGame();};
+document.getElementById('gDino').onclick=e=>{gType='dino';e.target.classList.add('act');document.getElementById('gSnake').classList.remove('act');initGame();};
+document.getElementById('gRestart').onclick=initGame;
+document.getElementById('padU').onclick=()=>{if(gameOver)return initGame();if(gType==='snake'&&dir.y===0)dir={x:0,y:-1};if(gType==='dino'&&dinoY===0)dinoV=-6.8;};
+document.getElementById('padD').onclick=()=>{if(gType==='snake'&&dir.y===0)dir={x:0,y:1};};
+document.getElementById('padL').onclick=()=>{if(gType==='snake'&&dir.x===0)dir={x:-1,y:0};};
+document.getElementById('padR').onclick=()=>{if(gType==='snake'&&dir.x===0)dir={x:1,y:0};};
+
+const parts = Array.from({length:35}, ()=>({x:Math.random()*W, y:Math.random()*H}));
+const tCv = document.createElement('canvas'); tCv.width=W; tCv.height=H; const tCtx = tCv.getContext('2d');
+function textToBuf(fn){ tCtx.fillStyle='#000';tCtx.fillRect(0,0,W,H);tCtx.fillStyle='#fff';fn(tCtx);const d=tCtx.getImageData(0,0,W,H).data,out=new Uint8Array(W*H);for(let i=0;i<W*H;i++)if(d[i*4]>127)out[i]=1;return out; }
+
+function bufToHex(b){ const a=[]; for(let p=0;p<8;p++)for(let x=0;x<W;x++){let v=0;for(let bit=0;bit<8;bit++)if(b[(p*8+bit)*W+x])v|=(1<<bit);a.push('0x'+v.toString(16).padStart(2,'0'));} return a.join(','); }
+document.getElementById('expDelay').oninput = e => {
+  document.getElementById('expDelayVal').textContent = e.target.value;
+  if (document.getElementById('codeOut').value.includes('frames[')) document.getElementById('btnGenSketch').click();
+};
+document.getElementById('btnExpFrame').onclick = () => { document.getElementById('codeOut').value = "const uint8_t myFrame[1024] PROGMEM = {\n" + bufToHex(frame) + "\n};"; };
+document.getElementById('btnRecLoop').onclick = () => {
+  recFrames=[]; isRecLoop=true; lastRecT=0;
+  if(isVid){vidEl.currentTime=vStart;vidEl.play();vidPaused=false;} else if(gifFrames.length){gifIdx=Math.floor(vStart/0.09);vidPaused=false;}
+  alert('Записую 16 кадрів з відрізка ' + vStart.toFixed(1) + 'с — ' + vEnd.toFixed(1) + 'с...');
+};
+document.getElementById('btnGenSketch').onclick = () => {
+  const list = recFrames.length ? recFrames : (movieFrames.length ? movieFrames : [frame]);
+  const dMs = +document.getElementById('expDelay').value || 120;
+  const fCode = list.map(f => "  {" + bufToHex(f) + "}").join(",\n");
+  document.getElementById('codeOut').value =
+    "#include <Wire.h>\nconst uint8_t frames[" + list.length + "][1024] PROGMEM = {\n" + fCode + "\n};\n" +
+    "void cmd(uint8_t c){Wire.beginTransmission(0x3C);Wire.write(0);Wire.write(c);Wire.endTransmission();}\n" +
+    "void setup(){Wire.begin();Wire.setClock(400000);uint8_t init[]={0xAE,0xD5,0x80,0xA8,0x3F,0xD3,0,0x40,0x8D,0x14,0x20,0,0xA1,0xC8,0xDA,0x12,0x81,0xCF,0xD9,0xF1,0xDB,0x40,0xA4,0xA6,0xAF};for(uint8_t c:init)cmd(c);}\n" +
+    "void loop(){for(int f=0;f<" + list.length + ";f++){cmd(0x21);cmd(0);cmd(127);cmd(0x22);cmd(0);cmd(7);for(int i=0;i<1024;i+=16){Wire.beginTransmission(0x3C);Wire.write(0x40);for(int j=0;j<16;j++)Wire.write(pgm_read_byte(&frames[f][i+j]));Wire.endTransmission();}delay(" + dMs + ");}}";
+};
+
+let lastGameT=0, lastFrameT=Date.now();
+setInterval(() => {
+  let out = new Uint8Array(W*H);
+  const now = Date.now(), realFps = Math.min(60, Math.round(1000 / Math.max(16, now - lastFrameT)));
+  lastFrameT = now;
+
+  if (!isConn) {
+    out = textToBuf(c => { c.font='bold 11px monospace'; c.fillText('NOT CONNECTED', 20, 12); c.font='10px sans-serif'; c.fillText('Connect Arduino USB', 18, 42); });
+  } else if (now < bootUntil) {
+    if (hasCustomBoot && bootVidEl.videoWidth) {
+      const z = Math.max(W/bootVidEl.videoWidth, H/bootVidEl.videoHeight);
+      out = convertFrameTo1Bit(bootVidEl, bootVidEl.videoWidth, bootVidEl.videoHeight, {x:64,y:32,z:z,bri:120,con:120,mode:'floyd'});
+    } else {
+      out = textToBuf(c => {
+        c.fillRect(52,3,10,5); c.fillRect(64,3,10,5); c.fillRect(52,10,10,5); c.fillRect(64,10,10,5);
+        c.font='bold 11px sans-serif'; c.fillText('Windows 7', 35, 34);
+        const p = Math.min(100, Math.round((1 - (bootUntil - now)/3000)*100)); c.strokeRect(24, 44, 80, 8); c.fillRect(26, 46, Math.round(76*p/100), 4);
+      });
+    }
+  } else if (appMode === 'studio') {
+    out.set(base);
+    const m = getStudioMedia(); if(m) for(let i=0;i<W*H;i++) if(m[i]) out[i]=1;
+    const s = getTransformedSel(); if(s) for(let i=0;i<W*H;i++) if(s[i]) out[i]=1;
+    const fx = document.getElementById('animFx').value;
+    if (fx !== 'none') {
+      animT += (+document.getElementById('animSpd').value)*0.03; const animOut = new Uint8Array(W*H);
+      let sx=1, sy=1, ang=0, ox=0, oy=0;
+      if(fx==='pulse'){sx=1+Math.sin(animT*2)*0.3; sy=1-Math.sin(animT*2)*0.2;}
+      if(fx==='spin') ang=animT;
+      if(fx==='orbit'){ox=Math.cos(animT*2)*12; oy=Math.sin(animT*2)*6;}
+      if(fx==='bounce') oy=Math.sin(animT*3)*8;
+      if(fx==='glitch') ox=(Math.random()-0.5)*10;
+      const cos=Math.cos(-ang), sin=Math.sin(-ang);
+      for(let y=0;y<H;y++) for(let x=0;x<W;x++) {
+        const rx=Math.round(((x-64-ox)/sx)*cos-((y-32-oy)/sy)*sin+64), ry=Math.round(((x-64-ox)/sx)*sin+((y-32-oy)/sy)*cos+32);
+        if(rx>=0&&rx<W&&ry>=0&&ry<H) animOut[y*W+x]=out[ry*W+rx];
+      }
+      out = animOut;
+    }
+    const pFx = document.getElementById('partFx').value;
+    if (pFx !== 'none') {
+      parts.forEach(p => {
+        p.y += pFx==='rain'?3:1; if(pFx==='snow')p.x+=Math.sin(p.y*0.2)*0.5;
+        if(p.y>=H){p.y=0;p.x=Math.random()*W;}
+        const ix=Math.floor(p.x), iy=Math.floor(p.y);
+        if(ix>=0&&ix<W&&iy>=0&&iy<H){out[iy*W+ix]=1; if(pFx==='rain'&&iy+1<H)out[(iy+1)*W+ix]=1;}
+      });
+    }
+    if (invertAll) for(let i=0;i<W*H;i++) out[i]^=1;
+    if (isRecLoop) {
+      const clipDur = Math.max(0.2, vEnd - vStart), spd = +document.getElementById('vSpd').value || 1;
+      const stepMs = Math.max(40, (clipDur * 1000 / spd) / 16);
+      if (now - lastRecT >= stepMs) {
+        recFrames.push(new Uint8Array(out)); lastRecT = now;
+        if (recFrames.length >= 16) {
+          isRecLoop = false; appMode = 'export';
+          document.getElementById('tab-studio').style.display='none'; document.getElementById('tab-export').style.display='block';
+          document.getElementById('expDelay').value = Math.min(500, Math.max(30, Math.round(stepMs)));
+          document.getElementById('expDelayVal').textContent = document.getElementById('expDelay').value;
+          document.getElementById('btnGenSketch').click();
+        }
+      }
+    }
+  } else if (appMode === 'slide') {
+    if (slides.length) {
+      const sec = +document.getElementById('slSec').value || 3;
+      if (slidePlaying && now - lastSlideT > sec*1000) { slideIdx = (slideIdx+1)%slides.length; lastSlideT = now; }
+      const img = slides[slideIdx], z = Math.max(W/img.width, H/img.height);
+      out = convertFrameTo1Bit(img, img.width, img.height, {x:64,y:32,z:z,bri:+document.getElementById('slBri').value,mode:document.getElementById('slMode').value});
+    }
+  } else if (appMode === 'mirror') {
+    if (!sysMonMode && scrEl.videoWidth) {
+      const z = Math.min(W/scrEl.videoWidth, H/scrEl.videoHeight);
+      out = convertFrameTo1Bit(scrEl, scrEl.videoWidth, scrEl.videoHeight, {x:64,y:32,z:z,bri:+document.getElementById('scrBri').value,mode:document.getElementById('scrMode').value});
+    } else {
+      fpsHist.push(realFps); if(fpsHist.length>60) fpsHist.shift();
+      const cores = navigator.hardwareConcurrency || 4, ram = navigator.deviceMemory || 8;
+      out = textToBuf(c => {
+        c.font='bold 11px monospace'; c.fillText('FPS:' + realFps + '  RAM:' + ram + 'GB', 4, 12);
+        c.font='10px monospace'; c.fillText('CPU:' + cores + ' Cores  OLED:OK', 4, 28);
+        c.strokeRect(4, 34, 120, 26);
+        fpsHist.forEach((v, idx) => { const bh = Math.min(22, Math.round(v/30*22)); c.fillRect(6+idx*1.9, 58-bh, 2, bh); });
+      });
+    }
+  } else if (appMode === 'eq') {
+    if (analyser) {
+      analyser.getByteFrequencyData(freqData);
+      const st = document.getElementById('eqStyle').value, gain = +document.getElementById('eqGain').value || 1.4;
+      for(let i=0;i<16;i++) {
+        const raw = Math.min(62, Math.floor((freqData[i]/255)*64*gain));
+        smoothBars[i] = raw > smoothBars[i] ? raw : Math.max(0, smoothBars[i] - 3);
+        const h = Math.round(smoothBars[i]);
+        for(let x=i*8+1; x<i*8+7; x++) {
+          if(st==='bars') for(let y=63;y>63-h;y--) out[y*W+x]=1;
+          else if(st==='mirror') for(let y=32-h/2;y<32+h/2;y++) if(y>=0&&y<H) out[Math.floor(y)*W+x]=1;
+          else out[(63-h)*W+x]=1;
+        }
+      }
+    }
+  } else if (appMode === 'anim') {
+    if (playMovie && movieFrames.length && now-lastMovieT > 1000/(+document.getElementById('fFps').value)) { movieIdx=(movieIdx+1)%movieFrames.length; lastMovieT=now; }
+    if (movieFrames.length) out.set(movieFrames[movieIdx]);
+  } else if (appMode === 'ticker') {
+    tickerX -= (+document.getElementById('tSpd').value)*0.8; const bot = document.getElementById('tBot').value;
+    if(tickerX < -bot.length*11) tickerX = 128;
+    out = textToBuf(c => { c.font='bold 11px sans-serif'; c.fillText(document.getElementById('tTop').value, 4, 12); c.font='bold 18px sans-serif'; c.fillText(bot, tickerX, 46); });
+  } else if (appMode === 'eyes') {
+    blinkT = (blinkT+1)%90;
+    out = textToBuf(c => {
+      const h = blinkT<4 ? 2 : (eyeMood==='sleep'?6:26);
+      [38, 90].forEach((cx, idx) => {
+        c.beginPath(); c.roundRect(cx-16, 34-h/2, 32, h, 8); c.fill();
+        if(h>10 && eyeMood!=='happy') { c.fillStyle='#000'; c.beginPath(); c.arc(cx+eyeTarget.x, 34+eyeTarget.y, 5, 0, Math.PI*2); c.fill(); c.fillStyle='#fff'; }
+        if(eyeMood==='angry') { c.fillStyle='#000'; c.beginPath(); c.moveTo(cx-18,18); c.lineTo(cx+18, idx?18:28); c.lineTo(cx+18,14); c.fill(); c.fillStyle='#fff'; }
+      });
+    });
+  } else if (appMode === 'game') {
+    if (gameOver) {
+      out = textToBuf(c => { c.font='bold 13px monospace'; c.fillText('GAME OVER!', 24, 13); c.font='11px monospace'; c.fillText('Score: '+score, 34, 36); c.font='9px sans-serif'; c.fillText('Press UP or Restart', 18, 54); });
+    } else if (gType==='snake') {
+      if (now-lastGameT>130) {
+        lastGameT=now; const nh={x:(snake[0].x+dir.x+32)%32, y:(snake[0].y+dir.y+16)%16};
+        if(snake.some(s=>s.x===nh.x&&s.y===nh.y)) gameOver=true;
+        else { snake.unshift(nh); if(nh.x===food.x&&nh.y===food.y){score++;document.getElementById('gScore').textContent=score;food={x:Math.floor(Math.random()*32),y:Math.floor(Math.random()*16)};} else snake.pop(); }
+      }
+      snake.forEach(s=>{for(let dy=0;dy<4;dy++)for(let dx=0;dx<4;dx++)out[(s.y*4+dy)*W+(s.x*4+dx)]=1;});
+      for(let dy=0;dy<4;dy++)for(let dx=0;dx<4;dx++)out[(food.y*4+dy)*W+(food.x*4+dx)]=1;
+    } else {
+      dinoY+=dinoV; dinoV+=0.95; if(dinoY>0){dinoY=0;dinoV=0;} dinoStep=(dinoStep+1)%6;
+      for(let x=0;x<W;x++) if((x+Math.floor(now/30))%7!==0) out[61*W+x]=1;
+      const dTop=49+Math.round(dinoY); drawSpr(out, dinoStep<3?dino1:dino2, 12, dTop);
+      cacti.forEach(c => { c.x-=3.8; if(c.x<-8){c.x=128+Math.random()*35;score++;document.getElementById('gScore').textContent=score;} drawSpr(out,cact,c.x,51); if(c.x<22&&c.x>7&&(dTop+11)>53)gameOver=true; });
+    }
+  } else if (appMode === 'clock') {
+    const d = new Date();
+    out = textToBuf(c => { c.font='bold 11px monospace'; c.fillText(d.toLocaleDateString('uk-UA'), 26, 12); c.font='bold 24px monospace'; c.fillText(d.toTimeString().slice(0,8), 8, 48); });
+  }
+
+  frame = out;
+  const imgD = ctx.createImageData(W,H);
+  for(let y=0;y<H;y++) for(let x=0;x<W;x++) {
+    const i=(y*W+x)*4, on=frame[y*W+x];
+    imgD.data[i]=on?(y<16?255:0):10; imgD.data[i+1]=on?(y<16?215:191):11; imgD.data[i+2]=on?(y<16?0:255):16; imgD.data[i+3]=255;
+  }
+  ctx.putImageData(imgD,0,0);
+  if(sel && appMode==='studio') { ctx.strokeStyle='#ff3b30'; ctx.strokeRect(sel.x+selTf.x+0.5, sel.y+selTf.y+0.5, sel.w*selTf.z*selTf.sx, sel.h*selTf.z*selTf.sy); }
+
+  if (live && isConn) sendToOLED(frame, false);
+}, 40);
+
+document.getElementById('btnSendFx').onclick = async () => {
+  const fx = document.getElementById('introFx').value, tgt = new Uint8Array(frame);
+  if(fx==='instant') return sendToOLED(tgt, false);
+  const wasL = live; live = false; const tmp = new Uint8Array(W*H);
+  for(let s=1;s<=12;s++) {
+    const th = s/12;
+    for(let y=0;y<H;y++) for(let x=0;x<W;x++) {
+      let sc = fx==='topdown' ? y/H : fx==='random' ? Math.random() : fx==='centerout' ? Math.hypot(x-64,(y-32)*1.5)/75 : 1-Math.hypot(x-64,(y-32)*1.5)/75;
+      if(sc<=th) tmp[y*W+x]=tgt[y*W+x];
+    }
+    busy = false; await sendToOLED(tmp, false); await new Promise(r=>setTimeout(r,45));
+  }
+  live = wasL;
+};
+</script>
+</body>
+</html>
